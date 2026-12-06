@@ -2214,6 +2214,8 @@ try{
 /* "listings" artıq hamıya açıq deyil (IBAN, VÖEN, bank, WhatsApp, e-poçt, dəqiq GPS var). Hamı yalnız
    serverin təmizlənmiş ictimai nüsxəsini ("listingsPublic") oxuyur; ev sahibi öz elanlarının tam
    sənədini, admin isə hamısının tam sənədini ayrıca dinləyir. Üçü id üzrə birləşdirilir (tam sənəd üstündür). */
+var _lsFirst=false;
+setTimeout(function(){ if(!_lsFirst){ _lsFirst=true; try{ render(); }catch(e){} } },20000);
 var _lsParts={pub:[],own:[],admin:[]}, _lsUnsubs={own:null,admin:null};
 function _mergeListings(){
   var m={};
@@ -2226,10 +2228,12 @@ function startListingsSync(){
   if(!fbOnline) return;
   db.collection('listingsPublic').onSnapshot(function(snap){
     var arr=[]; snap.forEach(function(doc){ arr.push(doc.data()); });
-    _lsParts.pub=arr; _mergeListings(); seoDeepLink(true);
+    _lsFirst=true; _lsParts.pub=arr; _mergeListings(); seoDeepLink(true);
   }, function(err){
     console.error('Elanlar sinxronizasiya xətası:', err);
-    toast('Server ilə bağlantı xətası — internetini yoxla');
+    /* Firestore özü yenidən qoşulmağa çalışır; səhv bir dəfəlik ola bilər. İlk yükləmə hələ bitməyibsə
+       "internetini yoxla" demirik — istifadəçi saytın boş olduğunu düşünüb getməsin. */
+    if(_lsFirst) toast('Server ilə bağlantı xətası — internetini yoxla');
   });
 }
 function _listenListings(kind, query){
@@ -4074,7 +4078,7 @@ function render(scroll,keepPage){
   renderChips();
   if(!keepPage) gridShown=GRID_PAGE_SIZE;
   var full=filtered();
-  document.getElementById('count').textContent=full.length+" ev tapıldı"+(!state.guestType?" · Sizə uyğun evləri görmək üçün tarixləri və qonaq tipini seçin":"");
+  document.getElementById('count').textContent=(fbOnline && !_lsFirst && !full.length) ? "Evlər yüklənir…" : full.length+" ev tapıldı"+(!state.guestType?" · Sizə uyğun evləri görmək üçün tarixləri və qonaq tipini seçin":"");
   var list=full.slice(0,gridShown);
   var _hasV=list.some(function(x){return !isNovoen(x);}), _hasN=list.some(function(x){return isNovoen(x);});
   var _tn=document.getElementById('trustNote'); if(_tn) _tn.style.display=(full.some(isNovoen))?'':'none';
@@ -8826,6 +8830,84 @@ function renderPenAdmin(){
       +proof+'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">'+act+'</div></div></div>';
   }).join('');
 }
+</script>
+<style id="placeCombo-css">
+.pcombo{position:fixed;z-index:9999;background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 18px 44px rgba(14,47,42,.22),0 2px 8px rgba(14,47,42,.10);max-height:min(340px,52vh);overflow-y:auto;padding:6px;display:none;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.pcombo.on{display:block;animation:pcIn .14s ease-out}
+@keyframes pcIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.pcombo .pi{display:flex;align-items:center;gap:11px;padding:10px 12px;border-radius:11px;cursor:pointer;color:var(--text);font:600 15px/1.25 inherit;font-family:inherit}
+.pcombo .pi .pin{flex:0 0 auto;width:30px;height:30px;border-radius:9px;background:rgba(164,33,59,.10);color:var(--nar);display:grid;place-items:center}
+.pcombo .pi .pin svg{width:16px;height:16px}
+.pcombo .pi .pt{display:flex;flex-direction:column;min-width:0}
+.pcombo .pi .pn{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pcombo .pi .pn b{color:var(--nar);font-weight:800}
+.pcombo .pi .pr{font-size:12px;font-weight:600;color:var(--muted);margin-top:1px}
+.pcombo .pi.act,.pcombo .pi:hover{background:rgba(14,47,42,.07)}
+:root[data-theme="dark"] .pcombo .pi.act,:root[data-theme="dark"] .pcombo .pi:hover{background:rgba(255,255,255,.08)}
+.pcombo .pe{padding:14px 12px;color:var(--muted);font-weight:600;font-size:14px}
+</style>
+<script id="placeCombo-js">
+(function(){
+  var FOLD={'ə':'e','ı':'i','İ':'i','ö':'o','ü':'u','ş':'s','ç':'c','ğ':'g','Ə':'e','Ö':'o','Ü':'u','Ş':'s','Ç':'c','Ğ':'g'};
+  function fold(s){return String(s).replace(/[əıİöüşçğƏÖÜŞÇĞ]/g,function(c){return FOLD[c]||c}).toLowerCase();}
+  var box=document.createElement('div');box.className='pcombo';box.setAttribute('role','listbox');document.body.appendChild(box);
+  var cur=null,items=[],act=-1,all=null;
+  var PIN='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.2A7 7 0 0 1 19 9.8C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.8" r="2.4"/></svg>';
+  function build(){
+    if(all)return all;all=[];
+    try{for(var r in REGIONS){REGIONS[r].forEach(function(n){all.push({n:n,f:fold(n),r:r});});}}catch(e){}
+    return all;
+  }
+  function esc(x){return String(x).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]});}
+  function place(){
+    if(!cur)return;var r=cur.getBoundingClientRect();
+    var w=Math.max(r.width,260);var left=Math.min(Math.max(8,r.left),window.innerWidth-w-8);
+    box.style.width=w+'px';box.style.left=left+'px';
+    var below=window.innerHeight-r.bottom;
+    if(below<220&&r.top>below){box.style.top='';box.style.bottom=(window.innerHeight-r.top+6)+'px';}
+    else{box.style.bottom='';box.style.top=(r.bottom+6)+'px';}
+  }
+  function show(){
+    if(!cur)return;var q=fold(cur.value.trim());var L=build();
+    var a=[],b=[];
+    L.forEach(function(o){var i=o.f.indexOf(q);if(q===''){a.push(o);}else if(i===0)a.push(o);else if(i>0||o.f.split(/[\s-]/).some(function(t){return t.indexOf(q)===0;}))b.push(o);});
+    items=a.concat(b).slice(0,q===''?12:30);act=items.length?0:-1;
+    if(!items.length){box.innerHTML='<div class="pe">Belə yer tapılmadı</div>';}
+    else box.innerHTML=items.map(function(o,i){
+      var k=q?o.f.indexOf(q):-1,nm=esc(o.n);
+      if(k>=0)nm=esc(o.n.slice(0,k))+'<b>'+esc(o.n.slice(k,k+q.length))+'</b>'+esc(o.n.slice(k+q.length));
+      return '<div class="pi'+(i===0?' act':'')+'" role="option" data-i="'+i+'"><span class="pin">'+PIN+'</span><span class="pt"><span class="pn">'+nm+'</span><span class="pr">'+esc(o.r)+'</span></span></div>';
+    }).join('');
+    place();box.classList.add('on');
+  }
+  function hide(){box.classList.remove('on');}
+  function pick(i){
+    var o=items[i];if(!o||!cur)return;cur.value=o.n;
+    ['input','change'].forEach(function(t){cur.dispatchEvent(new Event(t,{bubbles:true}));});
+    hide();
+  }
+  function mark(){var els=box.querySelectorAll('.pi');for(var i=0;i<els.length;i++){els[i].classList.toggle('act',i===act);if(i===act)els[i].scrollIntoView({block:'nearest'});}}
+  box.addEventListener('pointerdown',function(e){e.preventDefault();});
+  box.addEventListener('click',function(e){var t=e.target.closest('.pi');if(t)pick(+t.getAttribute('data-i'));});
+  box.addEventListener('pointermove',function(e){var t=e.target.closest('.pi');if(t){act=+t.getAttribute('data-i');mark();}});
+  function attach(inp){
+    if(inp._pc)return;inp._pc=1;inp.removeAttribute('list');inp.setAttribute('autocomplete','off');
+    inp.addEventListener('focus',function(){cur=inp;show();});
+    inp.addEventListener('input',function(){cur=inp;show();});
+    inp.addEventListener('blur',function(){setTimeout(function(){if(document.activeElement!==inp)hide();},120);});
+    inp.addEventListener('keydown',function(e){
+      if(!box.classList.contains('on')){if(e.key==='ArrowDown'){cur=inp;show();}return;}
+      if(e.key==='ArrowDown'){e.preventDefault();act=Math.min(items.length-1,act+1);mark();}
+      else if(e.key==='ArrowUp'){e.preventDefault();act=Math.max(0,act-1);mark();}
+      else if(e.key==='Enter'){if(act>=0){e.preventDefault();pick(act);}}
+      else if(e.key==='Escape'||e.key==='Tab'){hide();}
+    });
+  }
+  function init(){['q','h-city','hn-aud-district'].forEach(function(id){var el=document.getElementById(id);if(el)attach(el);});}
+  window.addEventListener('resize',function(){if(box.classList.contains('on'))place();});
+  window.addEventListener('scroll',function(){if(box.classList.contains('on'))place();},true);
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init();
+})();
 </script>
 </body>
 </html>
